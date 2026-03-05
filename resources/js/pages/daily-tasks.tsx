@@ -1,5 +1,5 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { Plus, ArrowUp, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { store, update, destroy } from '@/actions/App/Http/Controllers/TaskController';
 import { Button } from '@/components/ui/button';
@@ -17,17 +17,36 @@ export default function DailyTasks({ tasks = [] }: { tasks: any[] }) {
     const todayTasks = tasks.filter(t => t.status === 'today');
     const laterTasks = tasks.filter(t => t.status === 'later');
 
+    const [laterIsOver, setLaterIsOver] = useState(false);
+
     const updateTaskNotes = (task: any, notes: string) => {
         router.put(update.url(task.id), { notes }, { preserveScroll: true, preserveState: true });
-    };
-
-    const pushToToday = (task: any) => {
-        router.put(update.url(task.id), { status: 'today' }, { preserveScroll: true, preserveState: true });
     };
 
     const toggleComplete = (task: any) => {
         // Just delete or mark completed
         router.delete(destroy.url(task.id), { preserveScroll: true, preserveState: true });
+    };
+
+    const handleDragStart = (e: React.DragEvent, task: any) => {
+        e.dataTransfer.setData('taskId', task.id.toString());
+    };
+
+    const handleDrop = (e: React.DragEvent, targetStatus: string, targetCategory?: string) => {
+        e.preventDefault();
+        const taskIdString = e.dataTransfer.getData('taskId');
+        if (!taskIdString) return;
+        const taskId = Number(taskIdString);
+
+        const task = tasks.find((t: any) => t.id === taskId);
+        if (!task) return;
+
+        if (task.status === targetStatus && task.category === targetCategory) {
+            return;
+        }
+
+        const payload: any = { status: targetStatus, category: targetCategory || task.category };
+        router.put(update.url(taskId), payload, { preserveScroll: true, preserveState: true });
     };
 
     return (
@@ -48,9 +67,9 @@ export default function DailyTasks({ tasks = [] }: { tasks: any[] }) {
                             <TaskAddForm status="today" />
                         </CardHeader>
                         <CardContent className="flex-1 space-y-6">
-                            <TaskCategoryList title="Urgent" colorClass="text-red-500" tasks={todayTasks.filter(t => t.category === 'urgent')} onComplete={toggleComplete} onUpdateNotes={updateTaskNotes} />
-                            <TaskCategoryList title="Important" colorClass="text-amber-500" tasks={todayTasks.filter(t => t.category === 'important')} onComplete={toggleComplete} onUpdateNotes={updateTaskNotes} />
-                            <TaskCategoryList title="To Do" colorClass="text-blue-500" tasks={todayTasks.filter(t => t.category === 'to_do')} onComplete={toggleComplete} onUpdateNotes={updateTaskNotes} />
+                            <TaskCategoryList title="Urgent" colorClass="text-red-500" tasks={todayTasks.filter(t => t.category === 'urgent')} status="today" category="urgent" onComplete={toggleComplete} onUpdateNotes={updateTaskNotes} onDragStart={handleDragStart} onDrop={handleDrop} />
+                            <TaskCategoryList title="Important" colorClass="text-amber-500" tasks={todayTasks.filter(t => t.category === 'important')} status="today" category="important" onComplete={toggleComplete} onUpdateNotes={updateTaskNotes} onDragStart={handleDragStart} onDrop={handleDrop} />
+                            <TaskCategoryList title="To Do" colorClass="text-blue-500" tasks={todayTasks.filter(t => t.category === 'to_do')} status="today" category="to_do" onComplete={toggleComplete} onUpdateNotes={updateTaskNotes} onDragStart={handleDragStart} onDrop={handleDrop} />
                         </CardContent>
                     </Card>
 
@@ -63,35 +82,44 @@ export default function DailyTasks({ tasks = [] }: { tasks: any[] }) {
                             <TaskAddForm status="later" />
                         </CardHeader>
                         <CardContent className="flex-1 space-y-4">
-                            {laterTasks.length === 0 ? (
-                                <p className="text-sm text-muted-foreground">No tasks scheduled for later.</p>
-                            ) : (
-                                <div className="space-y-4 rounded-lg bg-muted/30 p-4">
-                                    {laterTasks.map(task => (
-                                        <div key={task.id} className="flex items-start justify-between gap-3 group relative">
-                                            <div className="flex items-start gap-3 flex-1">
-                                                <Checkbox id={`task-${task.id}`} onCheckedChange={() => toggleComplete(task)} className="mt-1" />
-                                                <div className="grid gap-1.5 flex-1">
-                                                    <label htmlFor={`task-${task.id}`} className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                                                        {task.title}
-                                                    </label>
-                                                    {task.notes && (
-                                                        <p className="text-xs text-muted-foreground">{task.notes}</p>
-                                                    )}
-                                                </div>
-                                            </div>
-                                            <div className="flex">
-                                                <Button size="icon" variant="ghost" onClick={() => pushToToday(task)} title="Push to Today">
-                                                    <ArrowUp className="h-4 w-4 text-emerald-500" />
-                                                </Button>
-                                                <Button size="icon" variant="ghost" className="opacity-0 group-hover:opacity-100" onClick={() => toggleComplete(task)}>
-                                                    <Trash2 className="h-4 w-4 text-red-400" />
-                                                </Button>
-                                            </div>
+                            <div
+                                onDragOver={(e) => { e.preventDefault(); setLaterIsOver(true); }}
+                                onDragLeave={() => setLaterIsOver(false)}
+                                onDrop={(e) => { setLaterIsOver(false); handleDrop(e, 'later', 'to_do'); }}
+                                className={`space-y-4 rounded-lg bg-muted/30 p-4 min-h-[150px] transition-colors flex flex-col gap-0 ${laterIsOver ? 'ring-2 ring-emerald-500/50 bg-emerald-500/5' : ''}`}
+                            >
+                                {laterTasks.map(task => (
+                                    <div
+                                        key={task.id}
+                                        draggable
+                                        onDragStart={(e) => handleDragStart(e, task)}
+                                        className="flex items-start gap-3 group relative cursor-grab active:cursor-grabbing bg-background p-3 rounded-md shadow-sm border border-border/50 hover:border-border transition-colors mb-4 last:mb-0"
+                                    >
+                                        <Checkbox id={`task-${task.id}`} onCheckedChange={() => toggleComplete(task)} className="mt-1" />
+                                        <div className="grid gap-1.5 flex-1">
+                                            <label htmlFor={`task-${task.id}`} className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer">
+                                                {task.title}
+                                            </label>
+                                            <Input
+                                                placeholder="Small Message box..."
+                                                defaultValue={task.notes || ''}
+                                                onBlur={(e) => {
+                                                    if (e.target.value !== task.notes) updateTaskNotes(task, e.target.value);
+                                                }}
+                                                className="h-8 bg-muted/50 border-transparent hover:border-border focus:border-border transition-colors text-xs mt-1"
+                                            />
                                         </div>
-                                    ))}
-                                </div>
-                            )}
+                                        <Button size="icon" variant="ghost" className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 h-8 w-8" onClick={() => toggleComplete(task)}>
+                                            <Trash2 className="h-4 w-4 text-red-400" />
+                                        </Button>
+                                    </div>
+                                ))}
+                                {laterTasks.length === 0 && (
+                                    <div className="text-xs text-muted-foreground text-center py-8 border-2 border-dashed border-border/50 rounded-md">
+                                        Drop tasks here or schedule for later
+                                    </div>
+                                )}
+                            </div>
                         </CardContent>
                     </Card>
                 </div>
@@ -165,18 +193,28 @@ function CreateTaskInline({ status, onCancel }: { status: 'today' | 'later', onC
     );
 }
 
-function TaskCategoryList({ title, colorClass, tasks, onComplete, onUpdateNotes }: any) {
-    if (tasks.length === 0) return null;
+function TaskCategoryList({ title, colorClass, tasks, status, category, onComplete, onUpdateNotes, onDragStart, onDrop }: any) {
+    const [isOver, setIsOver] = useState(false);
 
     return (
         <div className="space-y-3">
             <h3 className={`font-semibold text-sm uppercase tracking-wider ${colorClass}`}>{title}</h3>
-            <div className="space-y-4 rounded-lg bg-muted/30 p-4">
+            <div
+                onDragOver={(e) => { e.preventDefault(); setIsOver(true); }}
+                onDragLeave={() => setIsOver(false)}
+                onDrop={(e) => { setIsOver(false); onDrop(e, status, category); }}
+                className={`space-y-4 rounded-lg bg-muted/30 p-4 min-h-[80px] transition-colors flex flex-col gap-0 ${isOver ? 'ring-2 ring-emerald-500/50 bg-emerald-500/5' : ''}`}
+            >
                 {tasks.map((task: any) => (
-                    <div key={task.id} className="flex items-start gap-3 group relative">
+                    <div
+                        key={task.id}
+                        draggable
+                        onDragStart={(e) => onDragStart(e, task)}
+                        className="flex items-start gap-3 group relative cursor-grab active:cursor-grabbing bg-background p-3 rounded-md shadow-sm border border-border/50 hover:border-border transition-colors mb-4 last:mb-0"
+                    >
                         <Checkbox id={`task-${task.id}`} onCheckedChange={() => onComplete(task)} className="mt-1" />
                         <div className="grid gap-1.5 flex-1">
-                            <label htmlFor={`task-${task.id}`} className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                            <label htmlFor={`task-${task.id}`} className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer">
                                 {task.title}
                             </label>
                             <Input
@@ -185,14 +223,19 @@ function TaskCategoryList({ title, colorClass, tasks, onComplete, onUpdateNotes 
                                 onBlur={(e) => {
                                     if (e.target.value !== task.notes) onUpdateNotes(task, e.target.value);
                                 }}
-                                className="h-8 bg-background border-transparent hover:border-border focus:border-border transition-colors opacity-70 hover:opacity-100 focus:opacity-100 text-xs mt-1"
+                                className="h-8 bg-muted/50 border-transparent hover:border-border focus:border-border transition-colors text-xs mt-1"
                             />
                         </div>
-                        <Button size="icon" variant="ghost" className="absolute right-0 top-0 opacity-0 group-hover:opacity-100" onClick={() => onComplete(task)}>
+                        <Button size="icon" variant="ghost" className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 h-8 w-8" onClick={() => onComplete(task)}>
                             <Trash2 className="h-4 w-4 text-red-400" />
                         </Button>
                     </div>
                 ))}
+                {tasks.length === 0 && (
+                    <div className="text-xs text-muted-foreground text-center py-4 border-2 border-dashed border-border/50 rounded-md">
+                        Drop tasks here
+                    </div>
+                )}
             </div>
         </div>
     );
